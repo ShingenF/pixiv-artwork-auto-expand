@@ -1,0 +1,9 @@
+{
+  "name": "pixiv-artwork-auto-expand",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pixiv 作品自动展开 / Pixiv Artwork Auto-Expand",
+  "scripts": {
+    "test": "node --test"
+  }
+}
