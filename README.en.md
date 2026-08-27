@@ -18,7 +18,10 @@ A lightweight Chrome extension that automatically clicks Pixiv's artwork expand/
 2. Open `chrome://extensions/` in Chrome.
 3. Enable **Developer mode**.
 4. Click **Load unpacked**.
-5. Select this project folder.
+5. Select the `quick-release` folder inside this project.
+
+To update the extension, download or pull the latest files and click the
+reload button on the extension card.
 
 ## Privacy
 

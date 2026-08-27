@@ -36,6 +36,17 @@ function fakeRoot({ artworkId, named = [], hasContainer = true }) {
   };
 }
 
+function fakeExpansionComponent(overrides = {}) {
+  return {
+    tagName: "BUTTON",
+    children: [
+      { tagName: "DIV", children: [] },
+      { tagName: "DIV", children: [] },
+    ],
+    ...overrides,
+  };
+}
+
 test("recognizes only exact Pixiv artwork paths", () => {
   assert.equal(getArtworkId(`/artworks/${ARTWORK_A}`), ARTWORK_A);
   assert.equal(getArtworkId(`/en/artworks/${ARTWORK_B}/`), ARTWORK_B);
@@ -45,13 +56,101 @@ test("recognizes only exact Pixiv artwork paths", () => {
 });
 
 test("selects the supplied Pixiv styled-component without reading its label", () => {
-  const component = {};
+  const component = fakeExpansionComponent();
   assert.equal(
     findExpansionComponent(
       fakeRoot({ artworkId: ARTWORK_A, named: [component] }),
       ARTWORK_A,
     ),
     component,
+  );
+});
+
+test("matches the expand control by stable structure when its class hash changes", () => {
+  const component = {
+    tagName: "BUTTON",
+    children: [
+      { tagName: "DIV", children: [] },
+      { tagName: "DIV", children: [] },
+    ],
+    querySelector(selector) {
+      assert.equal(selector, "svg, img, pixiv-icon");
+      return null;
+    },
+  };
+  const workContent = {
+    closest(selector) {
+      assert.equal(selector, "figcaption");
+      return {
+        contains(candidate) {
+          return candidate === workContent;
+        },
+        parentElement: {
+          querySelectorAll(selector) {
+            assert.equal(selector, 'button[type="button"]');
+            return [component];
+          },
+        },
+      };
+    },
+  };
+
+  assert.equal(
+    findExpansionComponent(
+      {
+        querySelector() {
+          return workContent;
+        },
+      },
+      ARTWORK_A,
+    ),
+    component,
+  );
+});
+
+test("uses the nearest artwork figure when the caption has an extra wrapper", () => {
+  const component = fakeExpansionComponent({ className: "sc-another-hash-0" });
+  const figure = {
+    querySelectorAll(selector) {
+      assert.equal(selector, 'button[type="button"]');
+      return [component];
+    },
+  };
+  const figcaption = {
+    closest(selector) {
+      assert.equal(selector, "figure");
+      return figure;
+    },
+    contains() {
+      return false;
+    },
+    parentElement: { querySelectorAll: () => [] },
+  };
+  const workContent = {
+    closest(selector) {
+      assert.equal(selector, "figcaption");
+      return figcaption;
+    },
+  };
+
+  assert.equal(
+    findExpansionComponent(
+      { querySelector: () => workContent },
+      ARTWORK_A,
+    ),
+    component,
+  );
+});
+
+test("does not guess when more than one button has the expansion shape", () => {
+  const componentA = fakeExpansionComponent({ className: "sc-new-hash-a" });
+  const componentB = fakeExpansionComponent({ className: "sc-new-hash-b" });
+  assert.equal(
+    findExpansionComponent(
+      fakeRoot({ artworkId: ARTWORK_A, named: [componentA, componentB] }),
+      ARTWORK_A,
+    ),
+    null,
   );
 });
 
@@ -81,14 +180,14 @@ test("scopes the component lookup to the current artwork container", () => {
 
 test("clicks once and immediately disconnects the observer", () => {
   let clicks = 0;
-  const component = {
+  const component = fakeExpansionComponent({
     click() {
       clicks += 1;
     },
     getAttribute() {
       return null;
     },
-  };
+  });
   const root = fakeRoot({ artworkId: ARTWORK_A, named: [component] });
   root.documentElement = {};
 
@@ -117,7 +216,6 @@ test("clicks once and immediately disconnects the observer", () => {
   const windowListeners = new Map();
   const windowRef = {
     location: {
-      href: `https://example.invalid/artworks/${ARTWORK_A}`,
       pathname: `/artworks/${ARTWORK_A}`,
     },
     navigation,
@@ -150,7 +248,6 @@ test("clicks once and immediately disconnects the observer", () => {
   assert.equal(observers[0].disconnected, true);
   assert.equal(liveTimers.size, 0);
 
-  windowRef.location.href += "?foo=bar#same-artwork";
   listeners.get("currententrychange")();
   assert.equal(clicks, 1);
   assert.equal(observers.length, 1);
@@ -183,7 +280,6 @@ test("keeps observing until a late component appears", () => {
   const controller = createController({
     windowRef: {
       location: {
-        href: `https://example.invalid/artworks/${ARTWORK_B}`,
         pathname: `/artworks/${ARTWORK_B}`,
       },
       navigation: {
@@ -206,14 +302,14 @@ test("keeps observing until a late component appears", () => {
   });
 
   assert.equal(observer.disconnected, false);
-  named.push({
+  named.push(fakeExpansionComponent({
     click() {
       clicks += 1;
     },
     getAttribute() {
       return null;
     },
-  });
+  }));
   observer.callback();
 
   assert.equal(clicks, 1);
@@ -231,6 +327,21 @@ test("manifest has no persistent background process or requested permissions", (
   assert.deepEqual(manifest.content_scripts[0].js, ["content.js"]);
 });
 
+test("quick-release contains only synchronized runtime files", () => {
+  const projectRoot = path.join(__dirname, "..");
+  const releaseRoot = path.join(projectRoot, "quick-release");
+  assert.deepEqual(fs.readdirSync(releaseRoot).sort(), [
+    "content.js",
+    "manifest.json",
+  ]);
+  for (const fileName of ["content.js", "manifest.json"]) {
+    assert.equal(
+      fs.readFileSync(path.join(releaseRoot, fileName), "utf8"),
+      fs.readFileSync(path.join(projectRoot, fileName), "utf8"),
+    );
+  }
+});
+
 test("runtime contains no localized target labels", () => {
   const source = fs.readFileSync(
     path.join(__dirname, "..", "content.js"),
@@ -245,4 +356,5 @@ test("runtime contains no localized target labels", () => {
   ]) {
     assert.equal(source.includes(forbiddenLabel), false);
   }
+  assert.equal(source.includes("sc-a4e9ec8d-0"), false);
 });

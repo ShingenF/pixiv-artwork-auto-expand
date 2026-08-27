@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pixiv 作品自动展开 | Artwork Auto-Expand",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "自动展开 Pixiv 作品内容。Automatically expands Pixiv artwork content.",
   "content_scripts": [
     {

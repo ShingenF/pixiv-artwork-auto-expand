@@ -3,10 +3,11 @@
 const ARTWORK_PATH_PATTERN =
   /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?artworks\/([1-9]\d*)\/?$/i;
 
-// Both supplied pages use this same Pixiv styled-component. Its child label
-// changes by locale and artwork type, so labels are deliberately never read.
-const PIXIV_COMPONENT_SELECTOR =
-  'button.sc-a4e9ec8d-0[type="button"]';
+// Pixiv's styled-component class hashes change between deployments. The
+// expand control has a stable button shape: two text/icon slots, both leaf
+// elements, and no embedded graphic. Its label is deliberately never read.
+const PIXIV_COMPONENT_SELECTOR = 'button[type="button"]';
+const GRAPHIC_SELECTOR = "svg, img, pixiv-icon";
 
 const OBSERVER_DEADLINE_MS = 10_000;
 
@@ -21,20 +22,42 @@ function getReadySelector(artworkId) {
   );
 }
 
+function isExpansionComponent(component) {
+  if (component?.tagName?.toLowerCase?.() !== "button") return false;
+
+  const children = Array.from(component.children ?? []);
+  if (children.length !== 2) return false;
+
+  const hasTwoLeafSlots = children.every(
+    (child) =>
+      ["DIV", "SPAN"].includes(child.tagName) &&
+      (child.children?.length ?? 0) === 0,
+  );
+  if (!hasTwoLeafSlots) return false;
+
+  return component.querySelector?.(GRAPHIC_SELECTOR) == null;
+}
+
 function findExpansionComponent(root, artworkId) {
   // During a Pixiv SPA transition, the old artwork can remain in the DOM for a
   // moment. Requiring the new artwork's entity id prevents clicking stale UI.
   const workContent = root.querySelector(getReadySelector(artworkId));
-  const artworkContainer = workContent
-    ?.closest?.("figcaption")
-    ?.parentElement;
+  const figcaption = workContent?.closest?.("figcaption");
+  const artworkContainer =
+    figcaption?.closest?.("figure") ?? figcaption?.parentElement;
   if (artworkContainer === undefined || artworkContainer === null) return null;
 
-  const namedComponents = artworkContainer.querySelectorAll(
-    PIXIV_COMPONENT_SELECTOR,
+  const components = Array.from(
+    artworkContainer.querySelectorAll(PIXIV_COMPONENT_SELECTOR),
+  ).filter(
+    (component) =>
+      !(
+        typeof figcaption.contains === "function" &&
+        figcaption.contains(component)
+      ),
   );
-  if (namedComponents.length === 1) return namedComponents[0];
-  return null;
+  const expansionComponents = components.filter(isExpansionComponent);
+  return expansionComponents.length === 1 ? expansionComponents[0] : null;
 }
 
 function canClick(component) {
