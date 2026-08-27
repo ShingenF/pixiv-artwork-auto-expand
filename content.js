@@ -3,11 +3,10 @@
 const ARTWORK_PATH_PATTERN =
   /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?artworks\/([1-9]\d*)\/?$/i;
 
-// Pixiv's styled-component class hashes change between deployments. The
-// expand control has a stable button shape: two text/icon slots, both leaf
-// elements, and no embedded graphic. Its label is deliberately never read.
-const PIXIV_COMPONENT_SELECTOR = 'button[type="button"]';
-const GRAPHIC_SELECTOR = "svg, img, pixiv-icon";
+// This marker was verified against the supplied DOM captures. If Pixiv changes
+// it, the extension deliberately stops instead of guessing another button.
+const PIXIV_COMPONENT_SELECTOR =
+  'button.sc-a4e9ec8d-0[type="button"]';
 
 const OBSERVER_DEADLINE_MS = 10_000;
 
@@ -22,22 +21,6 @@ function getReadySelector(artworkId) {
   );
 }
 
-function isExpansionComponent(component) {
-  if (component?.tagName?.toLowerCase?.() !== "button") return false;
-
-  const children = Array.from(component.children ?? []);
-  if (children.length !== 2) return false;
-
-  const hasTwoLeafSlots = children.every(
-    (child) =>
-      ["DIV", "SPAN"].includes(child.tagName) &&
-      (child.children?.length ?? 0) === 0,
-  );
-  if (!hasTwoLeafSlots) return false;
-
-  return component.querySelector?.(GRAPHIC_SELECTOR) == null;
-}
-
 function findExpansionComponent(root, artworkId) {
   // During a Pixiv SPA transition, the old artwork can remain in the DOM for a
   // moment. Requiring the new artwork's entity id prevents clicking stale UI.
@@ -47,7 +30,7 @@ function findExpansionComponent(root, artworkId) {
     figcaption?.closest?.("figure") ?? figcaption?.parentElement;
   if (artworkContainer === undefined || artworkContainer === null) return null;
 
-  const components = Array.from(
+  const expansionComponents = Array.from(
     artworkContainer.querySelectorAll(PIXIV_COMPONENT_SELECTOR),
   ).filter(
     (component) =>
@@ -56,7 +39,6 @@ function findExpansionComponent(root, artworkId) {
         figcaption.contains(component)
       ),
   );
-  const expansionComponents = components.filter(isExpansionComponent);
   return expansionComponents.length === 1 ? expansionComponents[0] : null;
 }
 

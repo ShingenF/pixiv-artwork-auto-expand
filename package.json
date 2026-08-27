@@ -1,9 +1,9 @@
 {
   "name": "pixiv-artwork-auto-expand",
-  "version": "1.0.1",
   "private": true,
   "description": "Pixiv 作品自动展开 / Pixiv Artwork Auto-Expand",
   "scripts": {
+    "build:quick-release": "node scripts/build-quick-release.js",
     "test": "node --test"
   }
 }

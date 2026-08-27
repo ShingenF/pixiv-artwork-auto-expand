@@ -33,4 +33,5 @@ The extension does not collect data, make network requests, or store browsing hi
 npm test
 ```
 
-If Pixiv changes the target component class, the extension stops clicking instead of guessing another button.
+If the verified target marker is missing or ambiguous, the extension stops
+instead of guessing another button.

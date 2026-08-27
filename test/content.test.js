@@ -18,7 +18,16 @@ const ARTWORK_B = "987654321";
 function fakeRoot({ artworkId, named = [], hasContainer = true }) {
   const artworkContainer = {
     querySelectorAll(selector) {
-      if (selector === PIXIV_COMPONENT_SELECTOR) return named;
+      if (selector === PIXIV_COMPONENT_SELECTOR) {
+        return named.filter(
+          (component) =>
+            component.tagName === "BUTTON" &&
+            component.type === "button" &&
+            component.className
+              ?.split(/\s+/)
+              .includes("sc-a4e9ec8d-0"),
+        );
+      }
       throw new Error(`Unexpected selector: ${selector}`);
     },
   };
@@ -39,6 +48,8 @@ function fakeRoot({ artworkId, named = [], hasContainer = true }) {
 function fakeExpansionComponent(overrides = {}) {
   return {
     tagName: "BUTTON",
+    type: "button",
+    className: "sc-a4e9ec8d-0",
     children: [
       { tagName: "DIV", children: [] },
       { tagName: "DIV", children: [] },
@@ -66,29 +77,24 @@ test("selects the supplied Pixiv styled-component without reading its label", ()
   );
 });
 
-test("matches the expand control by stable structure when its class hash changes", () => {
-  const component = {
-    tagName: "BUTTON",
-    children: [
-      { tagName: "DIV", children: [] },
-      { tagName: "DIV", children: [] },
-    ],
-    querySelector(selector) {
-      assert.equal(selector, "svg, img, pixiv-icon");
-      return null;
-    },
-  };
+test("fails closed when a same-shaped button has an unverified class", () => {
+  const unverifiedComponent = fakeExpansionComponent({
+    className: "sc-unverified-hash-0",
+  });
   const workContent = {
     closest(selector) {
       assert.equal(selector, "figcaption");
       return {
-        contains(candidate) {
-          return candidate === workContent;
+        contains() {
+          return false;
         },
         parentElement: {
           querySelectorAll(selector) {
-            assert.equal(selector, 'button[type="button"]');
-            return [component];
+            assert.equal(selector, PIXIV_COMPONENT_SELECTOR);
+            // The generic button exists, but does not match the verified
+            // selector and therefore must not become a click candidate.
+            assert.equal(unverifiedComponent.tagName, "BUTTON");
+            return [];
           },
         },
       };
@@ -104,15 +110,15 @@ test("matches the expand control by stable structure when its class hash changes
       },
       ARTWORK_A,
     ),
-    component,
+    null,
   );
 });
 
 test("uses the nearest artwork figure when the caption has an extra wrapper", () => {
-  const component = fakeExpansionComponent({ className: "sc-another-hash-0" });
+  const component = fakeExpansionComponent({ className: "sc-a4e9ec8d-0" });
   const figure = {
     querySelectorAll(selector) {
-      assert.equal(selector, 'button[type="button"]');
+      assert.equal(selector, PIXIV_COMPONENT_SELECTOR);
       return [component];
     },
   };
@@ -142,9 +148,9 @@ test("uses the nearest artwork figure when the caption has an extra wrapper", ()
   );
 });
 
-test("does not guess when more than one button has the expansion shape", () => {
-  const componentA = fakeExpansionComponent({ className: "sc-new-hash-a" });
-  const componentB = fakeExpansionComponent({ className: "sc-new-hash-b" });
+test("does not guess when more than one verified component is present", () => {
+  const componentA = fakeExpansionComponent();
+  const componentB = fakeExpansionComponent();
   assert.equal(
     findExpansionComponent(
       fakeRoot({ artworkId: ARTWORK_A, named: [componentA, componentB] }),
@@ -257,8 +263,16 @@ test("clicks once and immediately disconnects the observer", () => {
   assert.equal(windowListeners.size, 0);
 });
 
-test("keeps observing until a late component appears", () => {
-  const named = [];
+test("ignores an earlier same-shaped decoy and waits for the verified component", () => {
+  let decoyClicks = 0;
+  const named = [
+    fakeExpansionComponent({
+      className: "sc-unverified-hash-0",
+      click() {
+        decoyClicks += 1;
+      },
+    }),
+  ];
   let clicks = 0;
   const root = fakeRoot({ artworkId: ARTWORK_B, named });
   root.documentElement = {};
@@ -302,6 +316,7 @@ test("keeps observing until a late component appears", () => {
   });
 
   assert.equal(observer.disconnected, false);
+  assert.equal(decoyClicks, 0);
   named.push(fakeExpansionComponent({
     click() {
       clicks += 1;
@@ -313,6 +328,7 @@ test("keeps observing until a late component appears", () => {
   observer.callback();
 
   assert.equal(clicks, 1);
+  assert.equal(decoyClicks, 0);
   assert.equal(observer.disconnected, true);
   controller.dispose();
 });
@@ -342,6 +358,29 @@ test("quick-release contains only synchronized runtime files", () => {
   }
 });
 
+test("manifest is the single version source for quick-release", () => {
+  const projectRoot = path.join(__dirname, "..");
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"),
+  );
+  assert.equal("version" in packageJson, false);
+  assert.equal(
+    packageJson.scripts["build:quick-release"],
+    "node scripts/build-quick-release.js",
+  );
+  assert.equal(
+    JSON.parse(
+      fs.readFileSync(
+        path.join(projectRoot, "quick-release", "manifest.json"),
+        "utf8",
+      ),
+    ).version,
+    JSON.parse(
+      fs.readFileSync(path.join(projectRoot, "manifest.json"), "utf8"),
+    ).version,
+  );
+});
+
 test("runtime contains no localized target labels", () => {
   const source = fs.readFileSync(
     path.join(__dirname, "..", "content.js"),
@@ -356,5 +395,8 @@ test("runtime contains no localized target labels", () => {
   ]) {
     assert.equal(source.includes(forbiddenLabel), false);
   }
-  assert.equal(source.includes("sc-a4e9ec8d-0"), false);
+  assert.equal(
+    PIXIV_COMPONENT_SELECTOR,
+    'button.sc-a4e9ec8d-0[type="button"]',
+  );
 });
