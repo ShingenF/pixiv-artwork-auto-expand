@@ -1,16 +1,21 @@
-# Pixiv 作品自动展开 / Artwork Auto-Expand
+# Pixiv Lightweight Helper / Pixiv 轻量助手
 
 [简体中文](README.md) | **English**
 
-A lightweight Chrome extension that automatically clicks Pixiv's artwork expand/read component.
+A lightweight Chrome extension that auto-expands Pixiv artworks and opens artwork thumbnails in new tabs.
 
 ## Features
 
-- Runs only on Pixiv artwork pages.
-- Triggers when an artwork opens or the page switches to another artwork.
+- Auto-expand triggers when an artwork opens or the page switches to another artwork.
+- A normal left-click on a Pixiv artwork thumbnail opens it in a new tab.
+- Both features are enabled by default and can be switched off separately.
 - Does not read button text or use OCR.
-- No background process, polling, or extra permissions.
-- Stops observing the page immediately after clicking.
+- Runs only on `pixiv.net`, with no persistent background process or polling.
+- Stops observing the artwork page immediately after expanding it.
+
+Ctrl/Cmd-click, Shift-click, and middle-click keep their normal browser behavior. Title, author, and bookmark links are not intercepted.
+New-tab thumbnail handling is always disabled on artwork detail pages
+(`/artworks/{ID}`); this fixed exception has no separate switch.
 
 ## Install
 
@@ -23,9 +28,14 @@ A lightweight Chrome extension that automatically clicks Pixiv's artwork expand/
 To update the extension, download or pull the latest files and click the
 reload button on the extension card.
 
+## Settings
+
+Open `chrome://extensions/`, find the extension, then select **Details** →
+**Extension options**. Changes apply immediately to open Pixiv tabs.
+
 ## Privacy
 
-The extension does not collect data, make network requests, or store browsing history.
+The extension does not collect data, make network requests, or store browsing history. It stores only the two switch values in Chrome's local extension storage.
 
 ## Test
 
@@ -33,5 +43,5 @@ The extension does not collect data, make network requests, or store browsing hi
 npm test
 ```
 
-If the verified target marker is missing or ambiguous, the extension stops
-instead of guessing another button.
+If the expansion component is missing or ambiguous, the extension stops instead
+of guessing another button.

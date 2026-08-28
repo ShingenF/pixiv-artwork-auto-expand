@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pixiv 轻量助手 | Lightweight Helper</title>
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Pixiv 轻量助手</h1>
+        <p>Pixiv Lightweight Helper</p>
+      </header>
+
+      <section aria-labelledby="features-title">
+        <h2 id="features-title">功能 / Features</h2>
+
+        <label class="setting" for="auto-expand">
+          <span>
+            <strong>自动展开作品</strong>
+            <small>Auto-expand artwork content</small>
+          </span>
+          <input id="auto-expand" type="checkbox" checked>
+        </label>
+
+        <label class="setting" for="open-thumbnails">
+          <span>
+            <strong>预览图在新标签页打开</strong>
+            <small>Open artwork thumbnails in new tabs</small>
+          </span>
+          <input id="open-thumbnails" type="checkbox" checked>
+        </label>
+      </section>
+
+      <p id="status" role="status" aria-live="polite"></p>
+    </main>
+    <script src="settings.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

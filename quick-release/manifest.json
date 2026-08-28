@@ -1,15 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "Pixiv 作品自动展开 | Artwork Auto-Expand",
-  "version": "1.0.1",
-  "description": "自动展开 Pixiv 作品内容。Automatically expands Pixiv artwork content.",
+  "name": "Pixiv 轻量助手 | Lightweight Helper",
+  "version": "2.0.0",
+  "description": "自动展开作品，并在新标签页打开预览图。Auto-expands artworks and opens thumbnails in new tabs.",
+  "permissions": ["storage"],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "content_scripts": [
     {
-      "matches": [
-        "https://www.pixiv.net/artworks/*",
-        "https://www.pixiv.net/*/artworks/*"
-      ],
-      "js": ["content.js"],
+      "matches": ["https://www.pixiv.net/*"],
+      "js": ["settings.js", "content.js"],
       "run_at": "document_idle"
     }
   ]

@@ -1,5 +1,7 @@
 "use strict";
 
+require("../settings.js");
+
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -7,7 +9,11 @@ const test = require("node:test");
 
 const {
   BUTTON_CANDIDATE_SELECTOR,
+  DEFAULT_SETTINGS,
+  THUMBNAIL_LINK_SELECTOR,
   createController,
+  createExtensionRuntime,
+  createThumbnailNavigationController,
   findExpansionComponent,
   getArtworkId,
 } = require("../content.js");
@@ -454,14 +460,22 @@ test("ignores an earlier same-shaped decoy and waits for the target", () => {
   controller.dispose();
 });
 
-test("manifest has no persistent background process or requested permissions", () => {
+test("manifest has no persistent background process and only local settings permission", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(__dirname, "..", "manifest.json"), "utf8"),
   );
   assert.equal(manifest.manifest_version, 3);
   assert.equal("background" in manifest, false);
-  assert.equal("permissions" in manifest, false);
-  assert.deepEqual(manifest.content_scripts[0].js, ["content.js"]);
+  assert.deepEqual(manifest.permissions, ["storage"]);
+  assert.deepEqual(manifest.content_scripts[0].js, [
+    "settings.js",
+    "content.js",
+  ]);
+  assert.deepEqual(manifest.content_scripts[0].matches, [
+    "https://www.pixiv.net/*",
+  ]);
+  assert.equal(manifest.options_ui.page, "options.html");
+  assert.equal(manifest.options_ui.open_in_tab, true);
 });
 
 test("quick-release contains only synchronized runtime files", () => {
@@ -470,13 +484,261 @@ test("quick-release contains only synchronized runtime files", () => {
   assert.deepEqual(fs.readdirSync(releaseRoot).sort(), [
     "content.js",
     "manifest.json",
+    "options.css",
+    "options.html",
+    "options.js",
+    "settings.js",
   ]);
-  for (const fileName of ["content.js", "manifest.json"]) {
+  for (const fileName of [
+    "content.js",
+    "manifest.json",
+    "options.css",
+    "options.html",
+    "options.js",
+    "settings.js",
+  ]) {
     assert.equal(
       fs.readFileSync(path.join(releaseRoot, fileName), "utf8"),
       fs.readFileSync(path.join(projectRoot, fileName), "utf8"),
     );
   }
+});
+
+test("both features default to enabled", () => {
+  assert.deepEqual(DEFAULT_SETTINGS, {
+    autoExpand: true,
+    openThumbnailsInNewTabs: true,
+  });
+});
+
+test("opens only a standard Pixiv thumbnail click in a new tab", () => {
+  const listeners = new Map();
+  const documentRef = {
+    addEventListener(type, listener, capture) {
+      assert.equal(type, "click");
+      assert.equal(capture, true);
+      listeners.set(type, listener);
+    },
+    removeEventListener(type, listener, capture) {
+      assert.equal(listeners.get(type), listener);
+      assert.equal(capture, true);
+      listeners.delete(type);
+    },
+  };
+  const anchor = {
+    href: "https://www.pixiv.net/artworks/123456789",
+    matches(selector) {
+      assert.equal(selector, THUMBNAIL_LINK_SELECTOR);
+      return true;
+    },
+  };
+  const target = {
+    closest(selector) {
+      assert.equal(selector, THUMBNAIL_LINK_SELECTOR);
+      return anchor;
+    },
+  };
+  const opened = [];
+  const controller = createThumbnailNavigationController({
+    documentRef,
+    getEnabled: () => true,
+    getCurrentPathname: () => "/users/123456789",
+    openRef(...args) {
+      opened.push(args);
+    },
+  });
+  let prevented = false;
+  let stopped = false;
+  listeners.get("click")({
+    button: 0,
+    target,
+    preventDefault() {
+      prevented = true;
+    },
+    stopImmediatePropagation() {
+      stopped = true;
+    },
+  });
+
+  assert.deepEqual(opened, [
+    ["https://www.pixiv.net/artworks/123456789", "_blank", "noopener,noreferrer"],
+  ]);
+  assert.equal(prevented, true);
+  assert.equal(stopped, true);
+  controller.dispose();
+  assert.equal(listeners.size, 0);
+});
+
+test("does not intercept non-thumbnail, disabled, modified, or foreign clicks", () => {
+  let listener;
+  const opened = [];
+  let enabled = false;
+  let closestResult = {
+    href: "https://www.pixiv.net/artworks/123456789",
+  };
+  const target = { closest: () => closestResult };
+  const controller = createThumbnailNavigationController({
+    documentRef: {
+      addEventListener(_type, callback) {
+        listener = callback;
+      },
+      removeEventListener() {},
+    },
+    getEnabled: () => enabled,
+    getCurrentPathname: () => "/discovery",
+    openRef(url) {
+      opened.push(url);
+    },
+  });
+
+  listener({ button: 0, target });
+  enabled = true;
+  listener({ button: 1, target });
+  listener({ button: 0, ctrlKey: true, target });
+  listener({ button: 0, shiftKey: true, target });
+  listener({ button: 0, defaultPrevented: true, target });
+  closestResult = null;
+  listener({ button: 0, target });
+  closestResult = { href: "https://www.pixiv.net/users/123456789" };
+  listener({ button: 0, target });
+  closestResult = { href: "https://example.com/artworks/123456789" };
+  listener({ button: 0, target });
+  assert.deepEqual(opened, []);
+
+  controller.dispose();
+});
+
+test("never intercepts thumbnails on artwork detail pages", () => {
+  let listener;
+  let pathname = "/artworks/123456789";
+  const opened = [];
+  const controller = createThumbnailNavigationController({
+    documentRef: {
+      addEventListener(_type, callback) {
+        listener = callback;
+      },
+      removeEventListener() {},
+    },
+    getEnabled: () => true,
+    getCurrentPathname: () => pathname,
+    openRef(url) {
+      opened.push(url);
+    },
+  });
+  const event = {
+    button: 0,
+    target: {
+      closest() {
+        return { href: "https://www.pixiv.net/artworks/987654321" };
+      },
+    },
+    preventDefault() {
+      assert.fail("artwork detail clicks must keep Pixiv navigation");
+    },
+    stopImmediatePropagation() {
+      assert.fail("artwork detail clicks must keep propagating");
+    },
+  };
+
+  for (pathname of [
+    "/artworks/123456789",
+    "/en/artworks/123456789/",
+    "/zh-cn/artworks/123456789",
+  ]) {
+    listener(event);
+  }
+
+  assert.deepEqual(opened, []);
+  controller.dispose();
+});
+
+test("settings changes start and stop each feature without reloading", () => {
+  let loadSettings;
+  let storageListener;
+  const documentListeners = new Map();
+  const navigationListeners = new Map();
+  const windowListeners = new Map();
+  const chromeRef = {
+    storage: {
+      local: {
+        get(defaults, callback) {
+          assert.deepEqual(defaults, DEFAULT_SETTINGS);
+          loadSettings = callback;
+        },
+      },
+      onChanged: {
+        addListener(callback) {
+          storageListener = callback;
+        },
+        removeListener(callback) {
+          assert.equal(callback, storageListener);
+          storageListener = null;
+        },
+      },
+    },
+  };
+  const runtime = createExtensionRuntime({
+    chromeRef,
+    windowRef: {
+      location: { pathname: "/" },
+      navigation: {
+        addEventListener(type, callback) {
+          navigationListeners.set(type, callback);
+        },
+        removeEventListener(type) {
+          navigationListeners.delete(type);
+        },
+      },
+      addEventListener(type, callback) {
+        windowListeners.set(type, callback);
+      },
+      removeEventListener(type) {
+        windowListeners.delete(type);
+      },
+      open() {},
+    },
+    documentRef: {
+      documentElement: {},
+      addEventListener(type, callback) {
+        documentListeners.set(type, callback);
+      },
+      removeEventListener(type) {
+        documentListeners.delete(type);
+      },
+    },
+    MutationObserverRef: class {},
+    setTimeoutRef() {},
+    clearTimeoutRef() {},
+  });
+
+  assert.equal(documentListeners.size, 0);
+  loadSettings(DEFAULT_SETTINGS);
+  assert.equal(documentListeners.has("click"), true);
+  assert.equal(navigationListeners.has("currententrychange"), true);
+  assert.equal(windowListeners.has("pageshow"), true);
+
+  storageListener({ autoExpand: { newValue: false } }, "local");
+  assert.equal(documentListeners.has("click"), true);
+  assert.equal(navigationListeners.size, 0);
+  assert.equal(windowListeners.size, 0);
+
+  storageListener(
+    { openThumbnailsInNewTabs: { newValue: false } },
+    "local",
+  );
+  assert.equal(documentListeners.size, 0);
+
+  runtime.dispose();
+  assert.equal(storageListener, null);
+});
+
+test("options page exposes two default-on switches", () => {
+  const projectRoot = path.join(__dirname, "..");
+  const html = fs.readFileSync(path.join(projectRoot, "options.html"), "utf8");
+  assert.equal((html.match(/type="checkbox" checked/g) ?? []).length, 2);
+  assert.match(html, /id="auto-expand"/);
+  assert.match(html, /id="open-thumbnails"/);
+  assert.ok(html.indexOf('src="settings.js"') < html.indexOf('src="options.js"'));
 });
 
 test("manifest is the single version source for quick-release", () => {

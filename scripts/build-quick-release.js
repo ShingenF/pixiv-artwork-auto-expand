@@ -5,7 +5,14 @@ const path = require("node:path");
 
 const projectRoot = path.resolve(__dirname, "..");
 const releaseRoot = path.join(projectRoot, "quick-release");
-const runtimeFiles = ["content.js", "manifest.json"];
+const runtimeFiles = [
+  "content.js",
+  "manifest.json",
+  "options.css",
+  "options.html",
+  "options.js",
+  "settings.js",
+];
 
 fs.mkdirSync(releaseRoot, { recursive: true });
 
