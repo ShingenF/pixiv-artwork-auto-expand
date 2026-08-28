@@ -3,10 +3,10 @@
 const ARTWORK_PATH_PATTERN =
   /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?artworks\/([1-9]\d*)\/?$/i;
 
-// This marker was verified against the supplied DOM captures. If Pixiv changes
-// it, the extension deliberately stops instead of guessing another button.
-const PIXIV_COMPONENT_SELECTOR =
-  'button.sc-a4e9ec8d-0[type="button"]';
+// Generated class names change between Pixiv deployments. The target is
+// identified only inside the current artwork's pre-caption controls.
+const PIXIV_COMPONENT_SELECTOR = 'button[type="button"]';
+const GRAPHIC_SELECTOR = "svg, img, pixiv-icon";
 
 const OBSERVER_DEADLINE_MS = 10_000;
 
@@ -21,24 +21,50 @@ function getReadySelector(artworkId) {
   );
 }
 
+function hasExpansionStructure(component) {
+  if (component?.tagName?.toLowerCase?.() !== "button") return false;
+
+  const children = Array.from(component.children ?? []);
+  if (
+    children.length !== 2 ||
+    !children.every((child) => child.tagName?.toLowerCase?.() === "div")
+  ) {
+    return false;
+  }
+
+  return (
+    typeof component.querySelector === "function" &&
+    component.querySelector(GRAPHIC_SELECTOR) === null
+  );
+}
+
+function findPreCaptionButtons(figcaption) {
+  const buttons = [];
+  let sibling = figcaption.previousElementSibling;
+
+  while (sibling !== null && sibling !== undefined) {
+    if (sibling.matches?.(PIXIV_COMPONENT_SELECTOR)) buttons.push(sibling);
+    buttons.push(
+      ...Array.from(
+        sibling.querySelectorAll?.(PIXIV_COMPONENT_SELECTOR) ?? [],
+      ),
+    );
+    sibling = sibling.previousElementSibling;
+  }
+
+  return buttons;
+}
+
 function findExpansionComponent(root, artworkId) {
   // During a Pixiv SPA transition, the old artwork can remain in the DOM for a
   // moment. Requiring the new artwork's entity id prevents clicking stale UI.
   const workContent = root.querySelector(getReadySelector(artworkId));
   const figcaption = workContent?.closest?.("figcaption");
-  const artworkContainer =
-    figcaption?.closest?.("figure") ?? figcaption?.parentElement;
+  const artworkContainer = figcaption?.parentElement;
   if (artworkContainer === undefined || artworkContainer === null) return null;
 
-  const expansionComponents = Array.from(
-    artworkContainer.querySelectorAll(PIXIV_COMPONENT_SELECTOR),
-  ).filter(
-    (component) =>
-      !(
-        typeof figcaption.contains === "function" &&
-        figcaption.contains(component)
-      ),
-  );
+  const expansionComponents =
+    findPreCaptionButtons(figcaption).filter(hasExpansionStructure);
   return expansionComponents.length === 1 ? expansionComponents[0] : null;
 }
 

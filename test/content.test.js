@@ -15,26 +15,38 @@ const {
 const ARTWORK_A = "123456789";
 const ARTWORK_B = "987654321";
 
-function fakeRoot({ artworkId, named = [], hasContainer = true }) {
-  const artworkContainer = {
+function fakeRoot({
+  artworkId,
+  named = [],
+  captionButtons = [],
+  hasContainer = true,
+}) {
+  const precedingSibling = {
+    matches() {
+      return false;
+    },
     querySelectorAll(selector) {
-      if (selector === PIXIV_COMPONENT_SELECTOR) {
-        return named.filter(
-          (component) =>
-            component.tagName === "BUTTON" &&
-            component.type === "button" &&
-            component.className
-              ?.split(/\s+/)
-              .includes("sc-a4e9ec8d-0"),
-        );
-      }
-      throw new Error(`Unexpected selector: ${selector}`);
+      assert.equal(selector, PIXIV_COMPONENT_SELECTOR);
+      return named;
+    },
+    previousElementSibling: null,
+  };
+  const artworkContainer = {};
+  const figcaption = {
+    contains(candidate) {
+      return candidate === workContent || captionButtons.includes(candidate);
+    },
+    parentElement: artworkContainer,
+    previousElementSibling: precedingSibling,
+    querySelectorAll(selector) {
+      assert.equal(selector, PIXIV_COMPONENT_SELECTOR);
+      return captionButtons;
     },
   };
   const workContent = {
     closest(selector) {
       assert.equal(selector, "figcaption");
-      return hasContainer ? { parentElement: artworkContainer } : null;
+      return hasContainer ? figcaption : null;
     },
   };
 
@@ -49,12 +61,91 @@ function fakeExpansionComponent(overrides = {}) {
   return {
     tagName: "BUTTON",
     type: "button",
-    className: "sc-a4e9ec8d-0",
+    className: "sc-anonymous-target-0",
     children: [
       { tagName: "DIV", children: [] },
       { tagName: "DIV", children: [] },
     ],
+    querySelector(selector) {
+      assert.equal(selector, "svg, img, pixiv-icon");
+      return null;
+    },
     ...overrides,
+  };
+}
+
+function anonymousArtworkFixture({ artworkId, targetClass, spacerCount }) {
+  const target = fakeExpansionComponent({ className: targetClass });
+  const toolbarButton = {
+    tagName: "BUTTON",
+    type: "button",
+    children: [
+      {
+        tagName: "DIV",
+        children: [{ tagName: "SVG", children: [] }],
+      },
+      { tagName: "DIV", children: [] },
+    ],
+    querySelector(selector) {
+      assert.equal(selector, "svg, img, pixiv-icon");
+      return {};
+    },
+  };
+  const controls = {
+    matches() {
+      return false;
+    },
+    querySelectorAll(selector) {
+      assert.equal(selector, 'button[type="button"]');
+      return [toolbarButton, target];
+    },
+    previousElementSibling: null,
+  };
+
+  let nearestSibling = controls;
+  for (let index = 0; index < spacerCount; index += 1) {
+    nearestSibling = {
+      matches() {
+        return false;
+      },
+      querySelectorAll(selector) {
+        assert.equal(selector, 'button[type="button"]');
+        return [];
+      },
+      previousElementSibling: nearestSibling,
+    };
+  }
+
+  const artworkContainer = {
+    querySelectorAll() {
+      assert.fail("candidate scan must stay inside preceding siblings");
+    },
+  };
+  const figcaption = {
+    closest(selector) {
+      assert.equal(selector, "figure");
+      return artworkContainer;
+    },
+    contains() {
+      return false;
+    },
+    parentElement: artworkContainer,
+    previousElementSibling: nearestSibling,
+  };
+  const workContent = {
+    closest(selector) {
+      assert.equal(selector, "figcaption");
+      return figcaption;
+    },
+  };
+
+  return {
+    root: {
+      querySelector(selector) {
+        return selector.includes(`illust/${artworkId}`) ? workContent : null;
+      },
+    },
+    target,
   };
 }
 
@@ -66,7 +157,7 @@ test("recognizes only exact Pixiv artwork paths", () => {
   assert.equal(getArtworkId("/artworks/not-a-number"), null);
 });
 
-test("selects the supplied Pixiv styled-component without reading its label", () => {
+test("selects the unique pre-caption target without reading its label", () => {
   const component = fakeExpansionComponent();
   assert.equal(
     findExpansionComponent(
@@ -77,78 +168,47 @@ test("selects the supplied Pixiv styled-component without reading its label", ()
   );
 });
 
-test("fails closed when a same-shaped button has an unverified class", () => {
+test("matches the anonymous collection-page structure across an old class hash", () => {
+  const fixture = anonymousArtworkFixture({
+    artworkId: ARTWORK_A,
+    targetClass: "sc-historical-target-0",
+    spacerCount: 0,
+  });
+  assert.equal(
+    findExpansionComponent(fixture.root, ARTWORK_A),
+    fixture.target,
+  );
+});
+
+test("matches the anonymous manga-page structure across a current class hash", () => {
+  const fixture = anonymousArtworkFixture({
+    artworkId: ARTWORK_B,
+    targetClass: "sc-current-target-0",
+    spacerCount: 1,
+  });
+  assert.equal(
+    findExpansionComponent(fixture.root, ARTWORK_B),
+    fixture.target,
+  );
+});
+
+test("fails closed when a same-shaped button is outside pre-caption controls", () => {
   const unverifiedComponent = fakeExpansionComponent({
     className: "sc-unverified-hash-0",
   });
-  const workContent = {
-    closest(selector) {
-      assert.equal(selector, "figcaption");
-      return {
-        contains() {
-          return false;
-        },
-        parentElement: {
-          querySelectorAll(selector) {
-            assert.equal(selector, PIXIV_COMPONENT_SELECTOR);
-            // The generic button exists, but does not match the verified
-            // selector and therefore must not become a click candidate.
-            assert.equal(unverifiedComponent.tagName, "BUTTON");
-            return [];
-          },
-        },
-      };
-    },
-  };
-
   assert.equal(
     findExpansionComponent(
-      {
-        querySelector() {
-          return workContent;
-        },
-      },
+      fakeRoot({
+        artworkId: ARTWORK_A,
+        captionButtons: [unverifiedComponent],
+      }),
       ARTWORK_A,
     ),
     null,
   );
 });
 
-test("uses the nearest artwork figure when the caption has an extra wrapper", () => {
-  const component = fakeExpansionComponent({ className: "sc-a4e9ec8d-0" });
-  const figure = {
-    querySelectorAll(selector) {
-      assert.equal(selector, PIXIV_COMPONENT_SELECTOR);
-      return [component];
-    },
-  };
-  const figcaption = {
-    closest(selector) {
-      assert.equal(selector, "figure");
-      return figure;
-    },
-    contains() {
-      return false;
-    },
-    parentElement: { querySelectorAll: () => [] },
-  };
-  const workContent = {
-    closest(selector) {
-      assert.equal(selector, "figcaption");
-      return figcaption;
-    },
-  };
-
-  assert.equal(
-    findExpansionComponent(
-      { querySelector: () => workContent },
-      ARTWORK_A,
-    ),
-    component,
-  );
-});
-
-test("does not guess when more than one verified component is present", () => {
+test("does not guess when more than one structural candidate is present", () => {
   const componentA = fakeExpansionComponent();
   const componentB = fakeExpansionComponent();
   assert.equal(
@@ -263,18 +323,18 @@ test("clicks once and immediately disconnects the observer", () => {
   assert.equal(windowListeners.size, 0);
 });
 
-test("ignores an earlier same-shaped decoy and waits for the verified component", () => {
+test("ignores an earlier same-shaped decoy and waits for the target", () => {
   let decoyClicks = 0;
-  const named = [
+  const named = [];
+  const captionButtons = [
     fakeExpansionComponent({
-      className: "sc-unverified-hash-0",
       click() {
         decoyClicks += 1;
       },
     }),
   ];
   let clicks = 0;
-  const root = fakeRoot({ artworkId: ARTWORK_B, named });
+  const root = fakeRoot({ artworkId: ARTWORK_B, named, captionButtons });
   root.documentElement = {};
 
   let observer;
@@ -397,6 +457,6 @@ test("runtime contains no localized target labels", () => {
   }
   assert.equal(
     PIXIV_COMPONENT_SELECTOR,
-    'button.sc-a4e9ec8d-0[type="button"]',
+    'button[type="button"]',
   );
 });
