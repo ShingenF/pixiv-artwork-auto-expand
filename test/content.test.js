@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  PIXIV_COMPONENT_SELECTOR,
+  BUTTON_CANDIDATE_SELECTOR,
   createController,
   findExpansionComponent,
   getArtworkId,
@@ -17,7 +17,7 @@ const ARTWORK_B = "987654321";
 
 function fakeRoot({
   artworkId,
-  named = [],
+  preCaptionButtons = [],
   captionButtons = [],
   hasContainer = true,
 }) {
@@ -26,8 +26,8 @@ function fakeRoot({
       return false;
     },
     querySelectorAll(selector) {
-      assert.equal(selector, PIXIV_COMPONENT_SELECTOR);
-      return named;
+      assert.equal(selector, BUTTON_CANDIDATE_SELECTOR);
+      return preCaptionButtons;
     },
     previousElementSibling: null,
   };
@@ -39,7 +39,7 @@ function fakeRoot({
     parentElement: artworkContainer,
     previousElementSibling: precedingSibling,
     querySelectorAll(selector) {
-      assert.equal(selector, PIXIV_COMPONENT_SELECTOR);
+      assert.equal(selector, BUTTON_CANDIDATE_SELECTOR);
       return captionButtons;
     },
   };
@@ -161,7 +161,7 @@ test("selects the unique pre-caption target without reading its label", () => {
   const component = fakeExpansionComponent();
   assert.equal(
     findExpansionComponent(
-      fakeRoot({ artworkId: ARTWORK_A, named: [component] }),
+      fakeRoot({ artworkId: ARTWORK_A, preCaptionButtons: [component] }),
       ARTWORK_A,
     ),
     component,
@@ -208,12 +208,66 @@ test("fails closed when a same-shaped button is outside pre-caption controls", (
   );
 });
 
+test("does not scan past the nearest button-bearing controls sibling", () => {
+  const earlierSameShapedButton = fakeExpansionComponent();
+  const earlierSibling = {
+    matches() {
+      return false;
+    },
+    querySelectorAll(selector) {
+      assert.equal(selector, BUTTON_CANDIDATE_SELECTOR);
+      return [earlierSameShapedButton];
+    },
+    previousElementSibling: null,
+  };
+  const nearestControls = {
+    matches() {
+      return false;
+    },
+    querySelectorAll(selector) {
+      assert.equal(selector, BUTTON_CANDIDATE_SELECTOR);
+      return [
+        {
+          tagName: "BUTTON",
+          type: "button",
+          children: [{ tagName: "SVG", children: [] }],
+          querySelector() {
+            return {};
+          },
+        },
+      ];
+    },
+    previousElementSibling: earlierSibling,
+  };
+  const figcaption = {
+    parentElement: {},
+    previousElementSibling: nearestControls,
+  };
+  const workContent = {
+    closest(selector) {
+      assert.equal(selector, "figcaption");
+      return figcaption;
+    },
+  };
+
+  assert.equal(
+    findExpansionComponent(
+      { querySelector: () => workContent },
+      ARTWORK_A,
+    ),
+    null,
+  );
+});
+
 test("does not guess when more than one structural candidate is present", () => {
   const componentA = fakeExpansionComponent();
   const componentB = fakeExpansionComponent();
   assert.equal(
     findExpansionComponent(
-      fakeRoot({ artworkId: ARTWORK_A, named: [componentA, componentB] }),
+      fakeRoot({
+        artworkId: ARTWORK_A,
+        preCaptionButtons: [componentA, componentB],
+      }),
       ARTWORK_A,
     ),
     null,
@@ -235,7 +289,7 @@ test("scopes the component lookup to the current artwork container", () => {
     findExpansionComponent(
       fakeRoot({
         artworkId: ARTWORK_A,
-        named: [{}],
+        preCaptionButtons: [{}],
         hasContainer: false,
       }),
       ARTWORK_A,
@@ -254,7 +308,10 @@ test("clicks once and immediately disconnects the observer", () => {
       return null;
     },
   });
-  const root = fakeRoot({ artworkId: ARTWORK_A, named: [component] });
+  const root = fakeRoot({
+    artworkId: ARTWORK_A,
+    preCaptionButtons: [component],
+  });
   root.documentElement = {};
 
   const observers = [];
@@ -325,7 +382,7 @@ test("clicks once and immediately disconnects the observer", () => {
 
 test("ignores an earlier same-shaped decoy and waits for the target", () => {
   let decoyClicks = 0;
-  const named = [];
+  const preCaptionButtons = [];
   const captionButtons = [
     fakeExpansionComponent({
       click() {
@@ -334,7 +391,11 @@ test("ignores an earlier same-shaped decoy and waits for the target", () => {
     }),
   ];
   let clicks = 0;
-  const root = fakeRoot({ artworkId: ARTWORK_B, named, captionButtons });
+  const root = fakeRoot({
+    artworkId: ARTWORK_B,
+    preCaptionButtons,
+    captionButtons,
+  });
   root.documentElement = {};
 
   let observer;
@@ -377,7 +438,7 @@ test("ignores an earlier same-shaped decoy and waits for the target", () => {
 
   assert.equal(observer.disconnected, false);
   assert.equal(decoyClicks, 0);
-  named.push(fakeExpansionComponent({
+  preCaptionButtons.push(fakeExpansionComponent({
     click() {
       clicks += 1;
     },
@@ -456,7 +517,7 @@ test("runtime contains no localized target labels", () => {
     assert.equal(source.includes(forbiddenLabel), false);
   }
   assert.equal(
-    PIXIV_COMPONENT_SELECTOR,
+    BUTTON_CANDIDATE_SELECTOR,
     'button[type="button"]',
   );
 });

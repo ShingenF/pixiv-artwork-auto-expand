@@ -5,7 +5,7 @@ const ARTWORK_PATH_PATTERN =
 
 // Generated class names change between Pixiv deployments. The target is
 // identified only inside the current artwork's pre-caption controls.
-const PIXIV_COMPONENT_SELECTOR = 'button[type="button"]';
+const BUTTON_CANDIDATE_SELECTOR = 'button[type="button"]';
 const GRAPHIC_SELECTOR = "svg, img, pixiv-icon";
 
 const OBSERVER_DEADLINE_MS = 10_000;
@@ -38,21 +38,22 @@ function hasExpansionStructure(component) {
   );
 }
 
-function findPreCaptionButtons(figcaption) {
-  const buttons = [];
+function findNearestPreCaptionButtons(figcaption) {
   let sibling = figcaption.previousElementSibling;
 
   while (sibling !== null && sibling !== undefined) {
-    if (sibling.matches?.(PIXIV_COMPONENT_SELECTOR)) buttons.push(sibling);
+    const buttons = [];
+    if (sibling.matches?.(BUTTON_CANDIDATE_SELECTOR)) buttons.push(sibling);
     buttons.push(
       ...Array.from(
-        sibling.querySelectorAll?.(PIXIV_COMPONENT_SELECTOR) ?? [],
+        sibling.querySelectorAll?.(BUTTON_CANDIDATE_SELECTOR) ?? [],
       ),
     );
+    if (buttons.length > 0) return buttons;
     sibling = sibling.previousElementSibling;
   }
 
-  return buttons;
+  return [];
 }
 
 function findExpansionComponent(root, artworkId) {
@@ -64,7 +65,7 @@ function findExpansionComponent(root, artworkId) {
   if (artworkContainer === undefined || artworkContainer === null) return null;
 
   const expansionComponents =
-    findPreCaptionButtons(figcaption).filter(hasExpansionStructure);
+    findNearestPreCaptionButtons(figcaption).filter(hasExpansionStructure);
   return expansionComponents.length === 1 ? expansionComponents[0] : null;
 }
 
@@ -189,7 +190,7 @@ if (
 if (typeof module !== "undefined") {
   module.exports = {
     ARTWORK_PATH_PATTERN,
-    PIXIV_COMPONENT_SELECTOR,
+    BUTTON_CANDIDATE_SELECTOR,
     createController,
     findExpansionComponent,
     getArtworkId,
